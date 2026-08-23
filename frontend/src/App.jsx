@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import api from './api'
 import './App.css'
 
 const SAMPLE_TRANSCRIPT = '我在国贸，他在望京，找个中间的咖啡馆碰面。'
@@ -26,6 +27,7 @@ function formatDuration(seconds) {
 function App() {
   const [recording, setRecording] = useState(false)
   const [clip, setClip] = useState(null)
+  const [uploadedName, setUploadedName] = useState('')
   const [error, setError] = useState('')
 
   const mediaRecorderRef = useRef(null)
@@ -45,6 +47,17 @@ function App() {
   function stopTracks() {
     streamRef.current?.getTracks().forEach((track) => track.stop())
     streamRef.current = null
+  }
+
+  async function uploadRecording(file) {
+    const formData = new FormData()
+    formData.append('file', file)
+    const { data } = await api.post('/upload', formData)
+    if (data?.success && data.filename) {
+      setUploadedName(data.filename)
+    } else {
+      throw new Error('upload failed')
+    }
   }
 
   async function startRecording() {
@@ -94,6 +107,9 @@ function App() {
         })
         mediaRecorderRef.current = null
         stopTracks()
+        uploadRecording(file).catch(() => {
+          setError('上传失败，请确认后端已在 8003 端口启动')
+        })
       }
 
       startedAtRef.current = Date.now()
@@ -160,6 +176,10 @@ function App() {
       ) : null}
 
       <section className="results" aria-label="识别与推荐结果">
+        <div className="result-block">
+          <h2>已上传文件</h2>
+          <p>{uploadedName || '录音结束后会自动上传，文件名显示在这里'}</p>
+        </div>
         <div className="result-block">
           <h2>识别文字</h2>
           <p>{SAMPLE_TRANSCRIPT}</p>

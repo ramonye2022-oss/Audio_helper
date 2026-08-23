@@ -1,9 +1,15 @@
+import asyncio
 import logging
+from datetime import datetime
+from pathlib import Path
 
-from fastapi import FastAPI
+from fastapi import FastAPI, File, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 
 from routers.meet import router as meet_router
+
+STORAGE_DIR = Path(__file__).resolve().parent / "storage"
+STORAGE_DIR.mkdir(parents=True, exist_ok=True)
 
 logging.basicConfig(
     level=logging.INFO,
@@ -35,3 +41,13 @@ async def get_root():
 @app.get("/health")
 async def health():
     return {"status": "ok"}
+
+
+@app.post("/upload")
+async def upload(file: UploadFile = File(...)):
+    suffix = Path(file.filename or "audio.webm").suffix or ".webm"
+    filename = datetime.now().strftime("%Y%m%d_%H%M%S") + suffix
+    dest = STORAGE_DIR / filename
+    content = await file.read()
+    await asyncio.to_thread(dest.write_bytes, content)
+    return {"success": True, "filename": filename}
