@@ -5,8 +5,10 @@ from pathlib import Path
 
 from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel
 
 from services import asr as asr_service
+from services.extract import extract_places
 
 from routers.meet import router as meet_router
 
@@ -77,3 +79,12 @@ async def asr(file: UploadFile = File(...)):
         logging.error("语音识别失败：返回结果为空")
         raise HTTPException(status_code=422, detail="没有听清你说的话，请再说一次")
     return {"text": str(text).strip()}
+
+
+class ExtractBody(BaseModel):
+    text: str
+
+
+@app.post("/extract")
+async def extract(body: ExtractBody):
+    return await extract_places(body.text)

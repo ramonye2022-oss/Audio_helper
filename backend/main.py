@@ -7,8 +7,10 @@ from dotenv import dotenv_values
 from fastapi import FastAPI, File, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import PlainTextResponse
+from pydantic import BaseModel
 
 from asr import transcribe as transcribe_audio
+from extract import extract_places
 
 logging.basicConfig(
     level=logging.INFO,
@@ -72,3 +74,13 @@ async def asr(file: UploadFile = File(...)):
         settings.get("BAILIAN_API_KEY", ""),
     )
     return {"text": text}
+
+
+class ExtractBody(BaseModel):
+    text: str
+
+
+@app.post("/extract")
+async def extract(body: ExtractBody):
+    env = dotenv_values(_ENV_PATH)
+    return await extract_places(body.text, env.get("DEEPSEEK_API_KEY", ""))

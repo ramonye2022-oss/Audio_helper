@@ -28,6 +28,7 @@ function App() {
   const [clip, setClip] = useState(null)
   const [uploadedName, setUploadedName] = useState('')
   const [transcript, setTranscript] = useState('')
+  const [extracted, setExtracted] = useState(null)
   const [error, setError] = useState('')
 
   const mediaRecorderRef = useRef(null)
@@ -67,12 +68,32 @@ function App() {
       const { data } = await api.post('/asr', formData, { timeout: 60000 })
       if (data?.text) {
         setTranscript(data.text)
-      } else {
-        setError('没有听清你说的话，请再说一次')
+        return data.text
       }
+      setError('没有听清你说的话，请再说一次')
+      return ''
     } catch (err) {
       const detail = err.response?.data?.detail
       setError(typeof detail === 'string' ? detail : '语音识别失败，请稍后再试')
+      return ''
+    }
+  }
+
+  async function extractFromText(text) {
+    try {
+      const { data } = await api.post('/extract', { text }, { timeout: 60000 })
+      if (data?.address_a && data?.address_b) {
+        setExtracted({
+          address_a: data.address_a,
+          address_b: data.address_b,
+          category: data.category || '咖啡店',
+        })
+      } else {
+        setError('没能理解你说的两个地点，请再说一次')
+      }
+    } catch (err) {
+      const detail = err.response?.data?.detail
+      setError(typeof detail === 'string' ? detail : '信息提取失败，请稍后再试')
     }
   }
 
@@ -83,7 +104,10 @@ function App() {
       setError('上传失败，请确认后端已在 8003 端口启动')
       return
     }
-    await recognizeRecording(file)
+    const text = await recognizeRecording(file)
+    if (text) {
+      await extractFromText(text)
+    }
   }
 
   async function startRecording() {
@@ -96,6 +120,7 @@ function App() {
     holdingRef.current = true
     setError('')
     setTranscript('')
+    setExtracted(null)
     setRecording(true)
 
     try {
@@ -208,6 +233,18 @@ function App() {
         <div className="result-block">
           <h2>识别文字</h2>
           <p>{transcript || '识别结果会显示在这里'}</p>
+        </div>
+        <div className="result-block">
+          <h2>我的地址</h2>
+          <p>{extracted?.address_a || '提取后显示在这里'}</p>
+        </div>
+        <div className="result-block">
+          <h2>朋友的地址</h2>
+          <p>{extracted?.address_b || '提取后显示在这里'}</p>
+        </div>
+        <div className="result-block">
+          <h2>碰面想做什么</h2>
+          <p>{extracted?.category || '提取后显示在这里'}</p>
         </div>
         <div className="result-block">
           <h2>推荐结果</h2>
