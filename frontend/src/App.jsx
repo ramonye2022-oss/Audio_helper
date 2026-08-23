@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from 'react'
 import api from './api'
 import './App.css'
 
-const SAMPLE_TRANSCRIPT = '我在国贸，他在望京，找个中间的咖啡馆碰面。'
 const SAMPLE_RECOMMENDATION =
   '推荐朝阳大悦城附近的「% Arabica」。两地中点约 400 米，步行可达，适合下午碰面。'
 
@@ -28,6 +27,7 @@ function App() {
   const [recording, setRecording] = useState(false)
   const [clip, setClip] = useState(null)
   const [uploadedName, setUploadedName] = useState('')
+  const [transcript, setTranscript] = useState('')
   const [error, setError] = useState('')
 
   const mediaRecorderRef = useRef(null)
@@ -60,6 +60,32 @@ function App() {
     }
   }
 
+  async function recognizeRecording(file) {
+    const formData = new FormData()
+    formData.append('file', file)
+    try {
+      const { data } = await api.post('/asr', formData, { timeout: 60000 })
+      if (data?.text) {
+        setTranscript(data.text)
+      } else {
+        setError('没有听清你说的话，请再说一次')
+      }
+    } catch (err) {
+      const detail = err.response?.data?.detail
+      setError(typeof detail === 'string' ? detail : '语音识别失败，请稍后再试')
+    }
+  }
+
+  async function afterRecorded(file) {
+    try {
+      await uploadRecording(file)
+    } catch {
+      setError('上传失败，请确认后端已在 8003 端口启动')
+      return
+    }
+    await recognizeRecording(file)
+  }
+
   async function startRecording() {
     if (recording || mediaRecorderRef.current) return
     if (!window.MediaRecorder) {
@@ -69,6 +95,7 @@ function App() {
 
     holdingRef.current = true
     setError('')
+    setTranscript('')
     setRecording(true)
 
     try {
@@ -107,9 +134,7 @@ function App() {
         })
         mediaRecorderRef.current = null
         stopTracks()
-        uploadRecording(file).catch(() => {
-          setError('上传失败，请确认后端已在 8003 端口启动')
-        })
+        afterRecorded(file)
       }
 
       startedAtRef.current = Date.now()
@@ -182,7 +207,7 @@ function App() {
         </div>
         <div className="result-block">
           <h2>识别文字</h2>
-          <p>{SAMPLE_TRANSCRIPT}</p>
+          <p>{transcript || '识别结果会显示在这里'}</p>
         </div>
         <div className="result-block">
           <h2>推荐结果</h2>

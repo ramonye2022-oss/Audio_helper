@@ -61,7 +61,7 @@ async def transcribe(audio_bytes: bytes, mime_type: str = "audio/webm") -> str:
         "Content-Type": "application/json",
     }
 
-    async with httpx.AsyncClient(timeout=60.0) as client:
+    async with httpx.AsyncClient(timeout=60.0, trust_env=False) as client:
         resp = await client.post(ASR_ENDPOINT, json=payload, headers=headers)
 
     if resp.status_code != 200:

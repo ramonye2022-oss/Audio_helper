@@ -3,8 +3,10 @@ import logging
 from datetime import datetime
 from pathlib import Path
 
-from fastapi import FastAPI, File, UploadFile
+from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
+
+from services import asr as asr_service
 
 from routers.meet import router as meet_router
 
@@ -51,3 +53,27 @@ async def upload(file: UploadFile = File(...)):
     content = await file.read()
     await asyncio.to_thread(dest.write_bytes, content)
     return {"success": True, "filename": filename}
+
+
+@app.post("/asr")
+async def asr(file: UploadFile = File(...)):
+    audio_bytes = await file.read()
+    mime_type = file.content_type or "audio/webm"
+    if not audio_bytes:
+        logging.error("语音识别失败：上传的音频为空")
+        raise HTTPException(status_code=400, detail="没有听清你说的话，请再说一次")
+    try:
+        text = await asr_service.transcribe(audio_bytes, mime_type)
+    except RuntimeError as exc:
+        if "空" in str(exc):
+            logging.error("语音识别失败：返回结果为空")
+            raise HTTPException(status_code=422, detail="没有听清你说的话，请再说一次") from None
+        logging.error("语音识别失败：调用百炼接口出错")
+        raise HTTPException(status_code=502, detail="语音识别失败，请稍后再试") from None
+    except Exception:
+        logging.error("语音识别失败：调用百炼接口出错")
+        raise HTTPException(status_code=502, detail="语音识别失败，请稍后再试") from None
+    if not text or not str(text).strip():
+        logging.error("语音识别失败：返回结果为空")
+        raise HTTPException(status_code=422, detail="没有听清你说的话，请再说一次")
+    return {"text": str(text).strip()}

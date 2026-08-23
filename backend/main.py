@@ -1,11 +1,19 @@
 from datetime import datetime
 from pathlib import Path
+import logging
 
 import aiofiles
 from dotenv import dotenv_values
 from fastapi import FastAPI, File, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import PlainTextResponse
+
+from asr import transcribe as transcribe_audio
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s [%(levelname)s] %(name)s — %(message)s",
+)
 
 # 只从本目录 .env 读配置，不读、不合并系统环境变量
 _ENV_PATH = Path(__file__).resolve().parent / ".env"
@@ -52,3 +60,15 @@ async def upload(file: UploadFile = File(...)):
             await out.write(chunk)
 
     return {"success": True, "filename": filename}
+
+
+@app.post("/asr")
+async def asr(file: UploadFile = File(...)):
+    audio_bytes = await file.read()
+    mime_type = file.content_type or "audio/webm"
+    text = await transcribe_audio(
+        audio_bytes,
+        mime_type,
+        settings.get("BAILIAN_API_KEY", ""),
+    )
+    return {"text": text}
