@@ -1,0 +1,176 @@
+import { useEffect, useRef, useState } from 'react'
+import './App.css'
+
+const SAMPLE_TRANSCRIPT = '我在国贸，他在望京，找个中间的咖啡馆碰面。'
+const SAMPLE_RECOMMENDATION =
+  '推荐朝阳大悦城附近的「% Arabica」。两地中点约 400 米，步行可达，适合下午碰面。'
+
+function pickWebmMime() {
+  const candidates = ['audio/webm;codecs=opus', 'audio/webm']
+  return candidates.find((type) => window.MediaRecorder?.isTypeSupported(type)) || 'audio/webm'
+}
+
+function formatSize(bytes) {
+  if (bytes < 1024) return `${bytes} B`
+  return `${(bytes / 1024).toFixed(1)} KB`
+}
+
+function formatDuration(seconds) {
+  if (!Number.isFinite(seconds) || seconds < 0) return '--'
+  const whole = Math.round(seconds)
+  const mm = String(Math.floor(whole / 60)).padStart(2, '0')
+  const ss = String(whole % 60).padStart(2, '0')
+  return `${mm}:${ss}`
+}
+
+function App() {
+  const [recording, setRecording] = useState(false)
+  const [clip, setClip] = useState(null)
+  const [error, setError] = useState('')
+
+  const mediaRecorderRef = useRef(null)
+  const chunksRef = useRef([])
+  const streamRef = useRef(null)
+  const startedAtRef = useRef(0)
+  const objectUrlRef = useRef('')
+  const holdingRef = useRef(false)
+
+  useEffect(() => {
+    return () => {
+      stopTracks()
+      if (objectUrlRef.current) URL.revokeObjectURL(objectUrlRef.current)
+    }
+  }, [])
+
+  function stopTracks() {
+    streamRef.current?.getTracks().forEach((track) => track.stop())
+    streamRef.current = null
+  }
+
+  async function startRecording() {
+    if (recording || mediaRecorderRef.current) return
+    if (!window.MediaRecorder) {
+      setError('当前浏览器不支持 MediaRecorder')
+      return
+    }
+
+    holdingRef.current = true
+    setError('')
+    setRecording(true)
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+      if (!holdingRef.current) {
+        stream.getTracks().forEach((track) => track.stop())
+        setRecording(false)
+        return
+      }
+
+      streamRef.current = stream
+      chunksRef.current = []
+      const mimeType = pickWebmMime()
+      const recorder = new MediaRecorder(stream, { mimeType })
+      mediaRecorderRef.current = recorder
+
+      recorder.ondataavailable = (event) => {
+        if (event.data.size > 0) chunksRef.current.push(event.data)
+      }
+
+      recorder.onstop = () => {
+        const blob = new Blob(chunksRef.current, { type: 'audio/webm' })
+        const file = new File([blob], 'recording.webm', {
+          type: 'audio/webm',
+          lastModified: Date.now(),
+        })
+        if (objectUrlRef.current) URL.revokeObjectURL(objectUrlRef.current)
+        const url = URL.createObjectURL(file)
+        objectUrlRef.current = url
+        const elapsed = (Date.now() - startedAtRef.current) / 1000
+        setClip({
+          url,
+          size: file.size,
+          duration: elapsed,
+          name: file.name,
+        })
+        mediaRecorderRef.current = null
+        stopTracks()
+      }
+
+      startedAtRef.current = Date.now()
+      recorder.start()
+    } catch {
+      holdingRef.current = false
+      setRecording(false)
+      setError('无法使用麦克风，请在浏览器里允许麦克风权限')
+    }
+  }
+
+  function stopRecording() {
+    holdingRef.current = false
+    const recorder = mediaRecorderRef.current
+    if (recorder && recorder.state !== 'inactive') {
+      recorder.stop()
+    }
+    setRecording(false)
+  }
+
+  function handlePointerDown(event) {
+    event.preventDefault()
+    event.currentTarget.setPointerCapture(event.pointerId)
+    startRecording()
+  }
+
+  function handlePointerUp(event) {
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId)
+    }
+    stopRecording()
+  }
+
+  return (
+    <div className="page">
+      <header className="header">
+        <h1>语音约碰面</h1>
+        <p className="subtitle">说一句话，找到中间最合适的地方</p>
+      </header>
+
+      <button
+        type="button"
+        className={`record-btn${recording ? ' recording' : ''}`}
+        onPointerDown={handlePointerDown}
+        onPointerUp={handlePointerUp}
+        onPointerCancel={handlePointerUp}
+        aria-pressed={recording}
+        aria-label={recording ? '正在录音，松开结束' : '按住录音'}
+      >
+        <span className="record-dot" />
+        <span className="record-label">{recording ? '录音中' : '按住说话'}</span>
+      </button>
+
+      {error ? <p className="error">{error}</p> : null}
+
+      {clip ? (
+        <section className="clip" aria-label="本次录音">
+          <h2>本次录音</h2>
+          <p className="clip-meta">
+            {clip.name} · 时长 {formatDuration(clip.duration)} · 大小 {formatSize(clip.size)}
+          </p>
+          <audio className="clip-player" src={clip.url} controls preload="metadata" />
+        </section>
+      ) : null}
+
+      <section className="results" aria-label="识别与推荐结果">
+        <div className="result-block">
+          <h2>识别文字</h2>
+          <p>{SAMPLE_TRANSCRIPT}</p>
+        </div>
+        <div className="result-block">
+          <h2>推荐结果</h2>
+          <p>{SAMPLE_RECOMMENDATION}</p>
+        </div>
+      </section>
+    </div>
+  )
+}
+
+export default App
