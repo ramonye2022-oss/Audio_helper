@@ -157,6 +157,10 @@
   line-height: 1.7;
 }
 
+.result-block .clip-player {
+  margin-top: 12px;
+}
+
 .place-list {
   margin: 0;
   padding-left: 1.2em;

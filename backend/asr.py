@@ -29,12 +29,14 @@ def _audio_format(mime_type: str) -> str:
 
 async def transcribe(audio_bytes: bytes, mime_type: str, api_key: str) -> str:
     if not api_key:
-        logger.error("语音识别失败：未配置百炼 API Key")
+        logger.error("审核未通过：未配置百炼 API Key")
         raise HTTPException(status_code=500, detail=FRIENDLY_NO_KEY)
 
     if not audio_bytes:
-        logger.error("语音识别失败：上传的音频为空")
+        logger.error("审核未通过：上传的音频为空")
         raise HTTPException(status_code=400, detail=FRIENDLY_EMPTY)
+
+    logger.info("开始语音识别，音频 %s 字节", len(audio_bytes))
 
     audio_format = _audio_format(mime_type)
     data_uri = (
@@ -66,21 +68,22 @@ async def transcribe(audio_bytes: bytes, mime_type: str, api_key: str) -> str:
         async with httpx.AsyncClient(timeout=60.0, trust_env=False) as client:
             resp = await client.post(ASR_ENDPOINT, json=payload, headers=headers)
     except httpx.RequestError:
-        logger.error("语音识别失败：无法连接百炼服务")
+        logger.error("审核未通过：无法连接百炼识别服务")
         raise HTTPException(status_code=502, detail=FRIENDLY_FAIL) from None
 
     if resp.status_code != 200:
-        logger.error("语音识别失败：百炼接口返回 HTTP %s", resp.status_code)
+        logger.error("审核未通过：百炼识别接口返回 HTTP %s", resp.status_code)
         raise HTTPException(status_code=502, detail=FRIENDLY_FAIL)
 
     try:
         text = resp.json()["choices"][0]["message"]["content"]
     except (KeyError, IndexError, ValueError, TypeError):
-        logger.error("语音识别失败：返回结构异常")
+        logger.error("审核未通过：语音识别返回结构异常")
         raise HTTPException(status_code=502, detail=FRIENDLY_FAIL) from None
 
     if not isinstance(text, str) or not text.strip():
-        logger.error("语音识别失败：返回结果为空")
+        logger.error("审核未通过：语音识别返回结果为空")
         raise HTTPException(status_code=422, detail=FRIENDLY_EMPTY)
 
+    logger.info("审核通过：识别文字「%s」", text.strip())
     return text.strip()

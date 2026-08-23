@@ -20,6 +20,15 @@ function formatDuration(seconds) {
   return `${mm}:${ss}`
 }
 
+function audioUrlFromBase64(base64, mimeType) {
+  const binary = atob(base64)
+  const bytes = new Uint8Array(binary.length)
+  for (let i = 0; i < binary.length; i += 1) {
+    bytes[i] = binary.charCodeAt(i)
+  }
+  return URL.createObjectURL(new Blob([bytes], { type: mimeType || 'audio/wav' }))
+}
+
 function App() {
   const [recording, setRecording] = useState(false)
   const [clip, setClip] = useState(null)
@@ -28,6 +37,7 @@ function App() {
   const [extracted, setExtracted] = useState(null)
   const [places, setPlaces] = useState([])
   const [searchMessage, setSearchMessage] = useState('')
+  const [broadcast, setBroadcast] = useState(null)
   const [error, setError] = useState('')
 
   const mediaRecorderRef = useRef(null)
@@ -35,14 +45,23 @@ function App() {
   const streamRef = useRef(null)
   const startedAtRef = useRef(0)
   const objectUrlRef = useRef('')
+  const broadcastUrlRef = useRef('')
+  const broadcastPlayerRef = useRef(null)
   const holdingRef = useRef(false)
 
   useEffect(() => {
     return () => {
       stopTracks()
       if (objectUrlRef.current) URL.revokeObjectURL(objectUrlRef.current)
+      if (broadcastUrlRef.current) URL.revokeObjectURL(broadcastUrlRef.current)
     }
   }, [])
+
+  useEffect(() => {
+    const player = broadcastPlayerRef.current
+    if (!broadcast?.url || !player) return
+    player.play().catch(() => {})
+  }, [broadcast])
 
   function stopTracks() {
     streamRef.current?.getTracks().forEach((track) => track.stop())
@@ -110,12 +129,38 @@ function App() {
         },
         { timeout: 30000 },
       )
-      setPlaces(Array.isArray(data?.places) ? data.places : [])
+      const list = Array.isArray(data?.places) ? data.places : []
+      setPlaces(list)
       setSearchMessage('')
+      if (!data?.midpoint || list.length === 0) {
+        return null
+      }
+      return { midpoint: data.midpoint, places: list }
     } catch (err) {
       const detail = err.response?.data?.detail
       setPlaces([])
       setSearchMessage(typeof detail === 'string' ? detail : '查找碰面地点失败，请稍后再试')
+      return null
+    }
+  }
+
+  async function finalizeBroadcast(payload) {
+    try {
+      const { data } = await api.post('/finalize', payload, { timeout: 90000 })
+      if (!data?.audio_base64) {
+        setError('语音播报生成失败，请稍后再试')
+        return
+      }
+      if (broadcastUrlRef.current) URL.revokeObjectURL(broadcastUrlRef.current)
+      const url = audioUrlFromBase64(data.audio_base64, data.mime_type)
+      broadcastUrlRef.current = url
+      setBroadcast({
+        url,
+        script: data.script || '',
+      })
+    } catch (err) {
+      const detail = err.response?.data?.detail
+      setError(typeof detail === 'string' ? detail : '语音播报生成失败，请稍后再试')
     }
   }
 
@@ -129,8 +174,10 @@ function App() {
     const text = await recognizeRecording(file)
     if (!text) return
     const slots = await extractFromText(text)
-    if (slots) {
-      await searchPlaces(slots)
+    if (!slots) return
+    const found = await searchPlaces(slots)
+    if (found) {
+      await finalizeBroadcast(found)
     }
   }
 
@@ -147,6 +194,11 @@ function App() {
     setExtracted(null)
     setPlaces([])
     setSearchMessage('')
+    if (broadcastUrlRef.current) {
+      URL.revokeObjectURL(broadcastUrlRef.current)
+      broadcastUrlRef.current = ''
+    }
+    setBroadcast(null)
     setRecording(true)
 
     try {
@@ -288,6 +340,19 @@ function App() {
           ) : (
             <p>推荐地点会显示在这里</p>
           )}
+        </div>
+        <div className="result-block">
+          <h2>语音播报</h2>
+          {broadcast?.script ? <p>{broadcast.script}</p> : <p>推荐结果出来后会自动播报</p>}
+          {broadcast?.url ? (
+            <audio
+              ref={broadcastPlayerRef}
+              className="clip-player"
+              src={broadcast.url}
+              controls
+              preload="auto"
+            />
+          ) : null}
         </div>
       </section>
     </div>

@@ -60,13 +60,15 @@ def _parse_json(raw: str) -> dict:
 
 async def extract_places(text: str, api_key: str) -> dict:
     if not api_key:
-        logger.error("信息提取失败：未配置 DeepSeek API Key")
+        logger.error("审核未通过：未配置 DeepSeek API Key")
         raise HTTPException(status_code=500, detail=FRIENDLY_NO_KEY)
 
     source = (text or "").strip()
     if not source:
-        logger.error("信息提取失败：输入文字为空")
+        logger.error("审核未通过：提取输入文字为空")
         raise HTTPException(status_code=400, detail=FRIENDLY_EMPTY)
+
+    logger.info("开始从识别文字提取两个地址")
 
     payload = {
         "model": EXTRACT_MODEL,
@@ -87,29 +89,29 @@ async def extract_places(text: str, api_key: str) -> dict:
         async with httpx.AsyncClient(timeout=60.0, trust_env=False) as client:
             resp = await client.post(EXTRACT_ENDPOINT, json=payload, headers=headers)
     except httpx.RequestError:
-        logger.error("信息提取失败：无法连接 DeepSeek 服务")
+        logger.error("审核未通过：无法连接 DeepSeek 提取服务")
         raise HTTPException(status_code=502, detail=FRIENDLY_FAIL) from None
 
     if resp.status_code == 401:
-        logger.error("信息提取失败：DeepSeek 密钥无效")
+        logger.error("审核未通过：DeepSeek 密钥无效")
         raise HTTPException(
             status_code=502,
             detail="DeepSeek 密钥无效，请检查 .env 里的 DEEPSEEK_API_KEY",
         )
     if resp.status_code != 200:
-        logger.error("信息提取失败：DeepSeek 接口返回 HTTP %s", resp.status_code)
+        logger.error("审核未通过：DeepSeek 提取接口返回 HTTP %s", resp.status_code)
         raise HTTPException(status_code=502, detail=FRIENDLY_FAIL)
 
     try:
         raw = resp.json()["choices"][0]["message"]["content"]
     except (KeyError, IndexError, ValueError, TypeError):
-        logger.error("信息提取失败：返回结构异常")
+        logger.error("审核未通过：地址提取返回结构异常")
         raise HTTPException(status_code=502, detail=FRIENDLY_FAIL) from None
 
     try:
         parsed = _parse_json(raw)
     except ValueError:
-        logger.error("信息提取失败：JSON 解析失败")
+        logger.error("审核未通过：地址提取 JSON 解析失败")
         raise HTTPException(status_code=422, detail=FRIENDLY_MISSING) from None
 
     address_a = str(parsed.get("address_a") or "").strip()
@@ -117,9 +119,15 @@ async def extract_places(text: str, api_key: str) -> dict:
     category = str(parsed.get("category") or "").strip() or DEFAULT_CATEGORY
 
     if not address_a or not address_b:
-        logger.error("信息提取失败：缺少地址字段")
+        logger.error("审核未通过：缺少地址字段")
         raise HTTPException(status_code=422, detail=FRIENDLY_MISSING)
 
+    logger.info(
+        "审核通过：我的地址「%s」，朋友地址「%s」，类型「%s」",
+        address_a,
+        address_b,
+        category,
+    )
     return {
         "address_a": address_a,
         "address_b": address_b,

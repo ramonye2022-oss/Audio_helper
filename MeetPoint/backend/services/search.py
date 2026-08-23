@@ -20,7 +20,7 @@ FRIENDLY_BAD_KEY = "高德 Key 无效，请确认 .env 里 AMAP_API_KEY 是「We
 
 
 def _fail(log_message: str, user_message: str, status_code: int = 422) -> None:
-    logger.error(log_message)
+    logger.error("审核未通过：%s", log_message)
     raise HTTPException(status_code=status_code, detail=user_message)
 
 
@@ -99,9 +99,13 @@ async def search_meeting_places(address_a: str, address_b: str, category: str) -
     if not addr_a or not addr_b:
         _fail("地图查询失败：缺少 address_a 或 address_b", FRIENDLY_ADDRESS)
 
+    logger.info("开始搜索碰面地点：%s × %s，类型 %s", addr_a, addr_b, kind)
+
     async with httpx.AsyncClient(timeout=15.0, trust_env=False) as client:
         lng_a, lat_a = await _geocode(client, key, addr_a, "我的地址")
+        logger.info("审核通过：我的地址已定位 (%.6f, %.6f)", lng_a, lat_a)
         lng_b, lat_b = await _geocode(client, key, addr_b, "朋友的地址")
+        logger.info("审核通过：朋友地址已定位 (%.6f, %.6f)", lng_b, lat_b)
         mid_lng = (lng_a + lng_b) / 2
         mid_lat = (lat_a + lat_b) / 2
         around = await _get_json(
@@ -137,6 +141,14 @@ async def search_meeting_places(address_a: str, address_b: str, category: str) -
             FRIENDLY_POI,
         )
 
+    names = "、".join(place["name"] for place in places)
+    logger.info(
+        "审核通过：中点 (%.6f, %.6f) 附近找到 %s 个地点：%s",
+        mid_lng,
+        mid_lat,
+        len(places),
+        names,
+    )
     return {
         "midpoint": {"lng": mid_lng, "lat": mid_lat},
         "places": places,

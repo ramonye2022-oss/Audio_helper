@@ -9,6 +9,7 @@ from pydantic import BaseModel
 
 from services import asr as asr_service
 from services.extract import extract_places
+from services.finalize import finalize_broadcast
 from services.search import search_meeting_places
 
 from routers.meet import router as meet_router
@@ -37,6 +38,8 @@ app.add_middleware(
 
 app.include_router(meet_router)
 
+logger = logging.getLogger(__name__)
+
 
 @app.get("/")
 async def get_root():
@@ -50,35 +53,39 @@ async def health():
 
 @app.post("/upload")
 async def upload(file: UploadFile = File(...)):
+    logger.info("开始上传录音")
     suffix = Path(file.filename or "audio.webm").suffix or ".webm"
     filename = datetime.now().strftime("%Y%m%d_%H%M%S") + suffix
     dest = STORAGE_DIR / filename
     content = await file.read()
     await asyncio.to_thread(dest.write_bytes, content)
+    logger.info("审核通过：录音已保存为 %s", filename)
     return {"success": True, "filename": filename}
 
 
 @app.post("/asr")
 async def asr(file: UploadFile = File(...)):
+    logger.info("开始语音识别")
     audio_bytes = await file.read()
     mime_type = file.content_type or "audio/webm"
     if not audio_bytes:
-        logging.error("语音识别失败：上传的音频为空")
+        logger.error("审核未通过：上传的音频为空")
         raise HTTPException(status_code=400, detail="没有听清你说的话，请再说一次")
     try:
         text = await asr_service.transcribe(audio_bytes, mime_type)
     except RuntimeError as exc:
         if "空" in str(exc):
-            logging.error("语音识别失败：返回结果为空")
+            logger.error("审核未通过：语音识别返回结果为空")
             raise HTTPException(status_code=422, detail="没有听清你说的话，请再说一次") from None
-        logging.error("语音识别失败：调用百炼接口出错")
+        logger.error("审核未通过：调用百炼识别接口出错：%s", exc)
         raise HTTPException(status_code=502, detail="语音识别失败，请稍后再试") from None
     except Exception:
-        logging.error("语音识别失败：调用百炼接口出错")
+        logger.exception("审核未通过：调用百炼识别接口出错")
         raise HTTPException(status_code=502, detail="语音识别失败，请稍后再试") from None
     if not text or not str(text).strip():
-        logging.error("语音识别失败：返回结果为空")
+        logger.error("审核未通过：语音识别返回结果为空")
         raise HTTPException(status_code=422, detail="没有听清你说的话，请再说一次")
+    logger.info("审核通过：语音识别完成「%s」", str(text).strip())
     return {"text": str(text).strip()}
 
 
@@ -92,11 +99,41 @@ class SearchBody(BaseModel):
     category: str = "咖啡店"
 
 
+class MidpointBody(BaseModel):
+    lng: float
+    lat: float
+
+
+class PlaceBody(BaseModel):
+    name: str
+    address: str = ""
+
+
+class FinalizeBody(BaseModel):
+    midpoint: MidpointBody
+    places: list[PlaceBody]
+
+
 @app.post("/extract")
 async def extract(body: ExtractBody):
-    return await extract_places(body.text)
+    logger.info("开始提取两个地址")
+    result = await extract_places(body.text)
+    logger.info("审核通过：地址提取完成")
+    return result
 
 
 @app.post("/search")
 async def search(body: SearchBody):
-    return await search_meeting_places(body.address_a, body.address_b, body.category)
+    logger.info("开始搜索中点附近地点")
+    result = await search_meeting_places(body.address_a, body.address_b, body.category)
+    logger.info("审核通过：地点搜索完成")
+    return result
+
+
+@app.post("/finalize")
+async def finalize(body: FinalizeBody):
+    logger.info("开始生成播报")
+    return await finalize_broadcast(
+        body.midpoint.model_dump(),
+        [place.model_dump() for place in body.places],
+    )
