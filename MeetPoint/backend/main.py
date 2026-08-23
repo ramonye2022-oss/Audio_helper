@@ -9,6 +9,7 @@ from pydantic import BaseModel
 
 from services import asr as asr_service
 from services.extract import extract_places
+from services.search import search_meeting_places
 
 from routers.meet import router as meet_router
 
@@ -85,6 +86,17 @@ class ExtractBody(BaseModel):
     text: str
 
 
+class SearchBody(BaseModel):
+    address_a: str
+    address_b: str
+    category: str = "咖啡店"
+
+
 @app.post("/extract")
 async def extract(body: ExtractBody):
     return await extract_places(body.text)
+
+
+@app.post("/search")
+async def search(body: SearchBody):
+    return await search_meeting_places(body.address_a, body.address_b, body.category)

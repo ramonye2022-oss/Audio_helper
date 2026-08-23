@@ -2,9 +2,6 @@ import { useEffect, useRef, useState } from 'react'
 import api from './api'
 import './App.css'
 
-const SAMPLE_RECOMMENDATION =
-  '推荐朝阳大悦城附近的「% Arabica」。两地中点约 400 米，步行可达，适合下午碰面。'
-
 function pickWebmMime() {
   const candidates = ['audio/webm;codecs=opus', 'audio/webm']
   return candidates.find((type) => window.MediaRecorder?.isTypeSupported(type)) || 'audio/webm'
@@ -29,6 +26,8 @@ function App() {
   const [uploadedName, setUploadedName] = useState('')
   const [transcript, setTranscript] = useState('')
   const [extracted, setExtracted] = useState(null)
+  const [places, setPlaces] = useState([])
+  const [searchMessage, setSearchMessage] = useState('')
   const [error, setError] = useState('')
 
   const mediaRecorderRef = useRef(null)
@@ -83,17 +82,40 @@ function App() {
     try {
       const { data } = await api.post('/extract', { text }, { timeout: 60000 })
       if (data?.address_a && data?.address_b) {
-        setExtracted({
+        const payload = {
           address_a: data.address_a,
           address_b: data.address_b,
           category: data.category || '咖啡店',
-        })
-      } else {
-        setError('没能理解你说的两个地点，请再说一次')
+        }
+        setExtracted(payload)
+        return payload
       }
+      setError('没能理解你说的两个地点，请再说一次')
+      return null
     } catch (err) {
       const detail = err.response?.data?.detail
       setError(typeof detail === 'string' ? detail : '信息提取失败，请稍后再试')
+      return null
+    }
+  }
+
+  async function searchPlaces(slots) {
+    try {
+      const { data } = await api.post(
+        '/search',
+        {
+          address_a: slots.address_a,
+          address_b: slots.address_b,
+          category: slots.category,
+        },
+        { timeout: 30000 },
+      )
+      setPlaces(Array.isArray(data?.places) ? data.places : [])
+      setSearchMessage('')
+    } catch (err) {
+      const detail = err.response?.data?.detail
+      setPlaces([])
+      setSearchMessage(typeof detail === 'string' ? detail : '查找碰面地点失败，请稍后再试')
     }
   }
 
@@ -105,8 +127,10 @@ function App() {
       return
     }
     const text = await recognizeRecording(file)
-    if (text) {
-      await extractFromText(text)
+    if (!text) return
+    const slots = await extractFromText(text)
+    if (slots) {
+      await searchPlaces(slots)
     }
   }
 
@@ -121,6 +145,8 @@ function App() {
     setError('')
     setTranscript('')
     setExtracted(null)
+    setPlaces([])
+    setSearchMessage('')
     setRecording(true)
 
     try {
@@ -247,8 +273,21 @@ function App() {
           <p>{extracted?.category || '提取后显示在这里'}</p>
         </div>
         <div className="result-block">
-          <h2>推荐结果</h2>
-          <p>{SAMPLE_RECOMMENDATION}</p>
+          <h2>推荐地点</h2>
+          {searchMessage ? (
+            <p>{searchMessage}</p>
+          ) : places.length > 0 ? (
+            <ul className="place-list">
+              {places.map((place) => (
+                <li key={`${place.name}-${place.address}`}>
+                  <strong>{place.name}</strong>
+                  {place.address ? `　${place.address}` : ''}
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p>推荐地点会显示在这里</p>
+          )}
         </div>
       </section>
     </div>

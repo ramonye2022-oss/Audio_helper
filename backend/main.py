@@ -11,6 +11,7 @@ from pydantic import BaseModel
 
 from asr import transcribe as transcribe_audio
 from extract import extract_places
+from search import search_meeting_places
 
 logging.basicConfig(
     level=logging.INFO,
@@ -80,7 +81,24 @@ class ExtractBody(BaseModel):
     text: str
 
 
+class SearchBody(BaseModel):
+    address_a: str
+    address_b: str
+    category: str = "咖啡店"
+
+
 @app.post("/extract")
 async def extract(body: ExtractBody):
     env = dotenv_values(_ENV_PATH)
     return await extract_places(body.text, env.get("DEEPSEEK_API_KEY", ""))
+
+
+@app.post("/search")
+async def search(body: SearchBody):
+    env = dotenv_values(_ENV_PATH)
+    return await search_meeting_places(
+        body.address_a,
+        body.address_b,
+        body.category,
+        env.get("AMAP_API_KEY", ""),
+    )

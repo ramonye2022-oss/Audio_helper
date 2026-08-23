@@ -157,3 +157,14 @@
   line-height: 1.7;
 }
 
+.place-list {
+  margin: 0;
+  padding-left: 1.2em;
+  font-size: 16px;
+  line-height: 1.7;
+}
+
+.place-list li + li {
+  margin-top: 8px;
+}
+
